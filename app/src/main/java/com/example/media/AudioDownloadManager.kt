@@ -35,7 +35,7 @@ class AudioDownloadManager(
     private val apiClient: CatalogApiClient,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val workManager = WorkManager.getInstance(context)
+    private val workManager: WorkManager by lazy { WorkManager.getInstance(context) }
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private fun cacheDir(): File = File(context.filesDir, AudioDownloadWorker.CACHE_FOLDER_NAME).apply { mkdirs() }
