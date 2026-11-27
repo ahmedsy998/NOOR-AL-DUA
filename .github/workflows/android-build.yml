@@ -24,26 +24,54 @@ jobs:
           cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
-          cmdline-tools-version: '11076708'
+          cmdline-tools-version: '15859902'
+          accept-android-sdk-licenses: true
           packages: |
             platform-tools
             platforms;android-36
             platforms;android-36.1
             build-tools;36.0.0
 
-      - name: Validate Android SDK Installation & Licenses
+      - name: Validate Android SDK, sdkmanager & Licenses
         run: |
-          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "Using Android SDK at: $SDK_DIR"
-          test -n "$SDK_DIR" && test -d "$SDK_DIR"
-          test -d "$SDK_DIR/platform-tools"
-          test -d "$SDK_DIR/platforms/android-36"
-          test -d "$SDK_DIR/platforms/android-36.1"
-          test -d "$SDK_DIR/build-tools/36.0.0"
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --list_installed
+          if [ -z "${ANDROID_SDK_ROOT:-}" ] && [ -n "${ANDROID_HOME:-}" ]; then
+            echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
+            export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          elif [ -z "${ANDROID_HOME:-}" ] && [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+            echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+            export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          fi
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
+          test -n "${ANDROID_HOME:-}" && test -d "$ANDROID_HOME"
+          test -n "${ANDROID_SDK_ROOT:-}" && test -d "$ANDROID_SDK_ROOT"
+          test "$(readlink -f "$ANDROID_HOME")" = "$(readlink -f "$ANDROID_SDK_ROOT")"
+
+          if [ -x "$ANDROID_HOME/cmdline-tools/15859902/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/15859902/bin/sdkmanager"
+          else
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          echo "Using sdkmanager: $SDKMANAGER"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+          SDKMGR_VER="$("$SDKMANAGER" --version)"
+          echo "sdkmanager version: $SDKMGR_VER"
+          case "$SDKMGR_VER" in
+            12.*)
+              echo "ERROR: Outdated sdkmanager 12.x detected ($SDKMGR_VER)"
+              exit 1
+              ;;
+          esac
+
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$ANDROID_HOME/platforms/android-36.1"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --list_installed
 
       - name: Ensure Gradle Wrapper is executable
         run: chmod +x gradlew
