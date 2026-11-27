@@ -23,61 +23,97 @@ jobs:
           java-version: '21'
           cache: gradle
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          cmdline-tools-version: '15859902'
-          accept-android-sdk-licenses: true
-          packages: |
-            platform-tools
-            platforms;android-36
-            platforms;android-36.1
-            build-tools;36.0.0
-
-      - name: Validate Android SDK, sdkmanager & Licenses
+      - name: Configure & Validate Preinstalled Android SDK
         run: |
-          if [ -z "${ANDROID_SDK_ROOT:-}" ] && [ -n "${ANDROID_HOME:-}" ]; then
-            echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-            export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          elif [ -z "${ANDROID_HOME:-}" ] && [ -n "${ANDROID_SDK_ROOT:-}" ]; then
-            echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-            export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          set -euo pipefail
+
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_DIR" ]; then
+            echo "ERROR: Preinstalled Android SDK directory not found at '$SDK_DIR'"
+            exit 1
           fi
-          echo "ANDROID_HOME=${ANDROID_HOME:-}"
-          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-}"
-          test -n "${ANDROID_HOME:-}" && test -d "$ANDROID_HOME"
-          test -n "${ANDROID_SDK_ROOT:-}" && test -d "$ANDROID_SDK_ROOT"
+
+          export ANDROID_HOME="$SDK_DIR"
+          export ANDROID_SDK_ROOT="$SDK_DIR"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
           test "$(readlink -f "$ANDROID_HOME")" = "$(readlink -f "$ANDROID_SDK_ROOT")"
+          echo "Using preinstalled Android SDK: $ANDROID_HOME"
 
-          if [ -x "$ANDROID_HOME/cmdline-tools/15859902/bin/sdkmanager" ]; then
-            SDKMANAGER="$ANDROID_HOME/cmdline-tools/15859902/bin/sdkmanager"
-          else
-            SDKMANAGER="$(command -v sdkmanager)"
+          SDK_BIN_DIR=""
+          if [ -d "$ANDROID_HOME/cmdline-tools/latest/bin" ]; then
+            SDK_BIN_DIR="$ANDROID_HOME/cmdline-tools/latest/bin"
+          elif [ -d "$ANDROID_HOME/cmdline-tools" ]; then
+            LATEST_DIR=$(find "$ANDROID_HOME/cmdline-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1 || true)
+            if [ -n "$LATEST_DIR" ] && [ -d "$LATEST_DIR/bin" ]; then
+              SDK_BIN_DIR="$LATEST_DIR/bin"
+            fi
           fi
-          echo "Using sdkmanager: $SDKMANAGER"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          SDKMGR_VER="$("$SDKMANAGER" --version)"
-          echo "sdkmanager version: $SDKMGR_VER"
-          case "$SDKMGR_VER" in
-            12.*)
-              echo "ERROR: Outdated sdkmanager 12.x detected ($SDKMGR_VER)"
+
+          if [ -d "$ANDROID_HOME/platform-tools" ]; then
+            echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          fi
+          if [ -n "$SDK_BIN_DIR" ]; then
+            echo "$SDK_BIN_DIR" >> "$GITHUB_PATH"
+            echo "Found Android cmdline-tools at: $SDK_BIN_DIR"
+          fi
+
+          # Required packages derived from app/build.gradle.kts (compileSdk = 36, default build-tools 36.0.0)
+          MISSING_PACKAGES=()
+          if [ ! -x "$ANDROID_HOME/platform-tools/adb" ]; then
+            MISSING_PACKAGES+=("platform-tools")
+          fi
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            MISSING_PACKAGES+=("platforms;android-36")
+          fi
+          if [ ! -d "$ANDROID_HOME/build-tools/36.0.0" ]; then
+            MISSING_PACKAGES+=("build-tools;36.0.0")
+          fi
+
+          if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+            echo "Missing required SDK packages: ${MISSING_PACKAGES[*]}"
+            if [ -n "$SDK_BIN_DIR" ] && [ -x "$SDK_BIN_DIR/sdkmanager" ]; then
+              SDKMANAGER="$SDK_BIN_DIR/sdkmanager"
+              echo "Using sdkmanager: $SDKMANAGER"
+              set +o pipefail
+              yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
+              set -o pipefail
+              for pkg in "${MISSING_PACKAGES[@]}"; do
+                echo "Installing missing SDK package: $pkg"
+                "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "$pkg"
+              done
+            else
+              echo "ERROR: Missing SDK packages (${MISSING_PACKAGES[*]}) and no cmdline-tools sdkmanager available."
               exit 1
-              ;;
-          esac
+            fi
+          else
+            echo "All required Android SDK packages are already preinstalled."
+          fi
 
+          if [ ! -f "$ANDROID_HOME/licenses/android-sdk-license" ] && [ -n "$SDK_BIN_DIR" ] && [ -x "$SDK_BIN_DIR/sdkmanager" ]; then
+            set +o pipefail
+            yes | "$SDK_BIN_DIR/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
+            set -o pipefail
+          fi
+
+          # Validate all required SDK directories and tools before building
           test -d "$ANDROID_HOME/platform-tools"
-          test -d "$ANDROID_HOME/platforms/android-36"
-          test -d "$ANDROID_HOME/platforms/android-36.1"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
-
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" --list_installed
+          echo "Verified platforms:"
+          ls -1 "$ANDROID_HOME/platforms"
+          echo "Verified build-tools:"
+          ls -1 "$ANDROID_HOME/build-tools"
 
       - name: Ensure Gradle Wrapper is executable
         run: chmod +x gradlew
 
-      - name: Validate Gradle & Dependency Resolution
-        run: ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon
+      - name: Validate Gradle, SDK Access & Dependencies
+        run: |
+          ./gradlew --version --no-daemon
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon
 
       - name: Run Unit & Robolectric Tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
