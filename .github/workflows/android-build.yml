@@ -25,11 +25,25 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: '11076708'
+          packages: |
+            platform-tools
+            platforms;android-36
+            platforms;android-36.1
+            build-tools;36.0.0
 
-      - name: Install Android SDK Platform 36 & Build Tools
+      - name: Validate Android SDK Installation & Licenses
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          echo "Using Android SDK at: $SDK_DIR"
+          test -n "$SDK_DIR" && test -d "$SDK_DIR"
+          test -d "$SDK_DIR/platform-tools"
+          test -d "$SDK_DIR/platforms/android-36"
+          test -d "$SDK_DIR/platforms/android-36.1"
+          test -d "$SDK_DIR/build-tools/36.0.0"
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --list_installed
 
       - name: Ensure Gradle Wrapper is executable
         run: chmod +x gradlew
@@ -77,7 +91,8 @@ jobs:
           APK_PATH="app/build/outputs/apk/release/app-release.apk"
           test -f "$APK_PATH"
           ls -lh "$APK_PATH"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=$(find "$SDK_DIR/build-tools" -name apksigner | sort -V | tail -n 1)
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose "$APK_PATH"
           fi
