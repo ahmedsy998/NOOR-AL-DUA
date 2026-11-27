@@ -14,8 +14,8 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.nooraldua.qmrkzv"
-    minSdk = 24
+    applicationId = "com.noor.aldua"
+    minSdk = 26
     targetSdk = 36
     versionCode = 1
     versionName = "1.0"

@@ -341,7 +341,9 @@ fun ExportScreen(
                                     putExtra(Intent.EXTRA_STREAM, done.shareUri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "مشاركة الفيديو"))
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, "مشاركة الفيديو"))
+                                }
                             },
                             modifier = Modifier.weight(1f).height(46.dp),
                             shape = RoundedCornerShape(12.dp),
